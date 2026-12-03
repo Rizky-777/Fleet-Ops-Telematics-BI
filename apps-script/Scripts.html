@@ -311,11 +311,19 @@
   }
 
   function mountGrid(id, columns, data, limit) {
+    const el = document.getElementById(id);
+    if (!el) return;
     if (grids[id]) {
-      grids[id].updateConfig({ columns, data }).forceRender();
-    } else {
-      grids[id] = new gridjs.Grid({ columns, data, search: true, sort: true, pagination: { limit } }).render(document.getElementById(id));
+      try { grids[id].destroy(); } catch (e) {}
+      el.innerHTML = '';
     }
+    grids[id] = new gridjs.Grid({
+      columns: columns,
+      data: data || [],
+      search: true,
+      sort: true,
+      pagination: { limit: limit || 10 }
+    }).render(el);
   }
 
   loadData();
