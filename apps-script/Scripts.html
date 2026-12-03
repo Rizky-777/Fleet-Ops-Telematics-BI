@@ -30,16 +30,26 @@
         btn.disabled = false;
         btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i> Jalankan ETL Drive';
         lucide.createIcons();
-        alert('ETL selesai! File baru diproses: ' + res.processedCount);
+        Swal.fire({ icon: 'success', title: 'ETL Selesai', text: 'File baru diproses: ' + res.processedCount, background: '#0f172a', color: '#e2e8f0' });
         loadData();
       })
       .withFailureHandler(err => {
         btn.disabled = false;
         btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i> Jalankan ETL Drive';
         lucide.createIcons();
-        alert('Error ETL: ' + err.message);
+        Swal.fire({ icon: 'error', title: 'Error ETL', text: err.message, background: '#0f172a', color: '#e2e8f0' });
       })
       .runMonthlyTelematicsETL(true);
+  }
+
+  function exportXlsx() {
+    if (!RAW || !RAW.units || !RAW.units.length) return;
+    const p = document.getElementById('periodSelect').value;
+    const rows = p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p);
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Fleet_Units');
+    XLSX.writeFile(wb, 'Fleet_Ops_BI_' + p + '.xlsx');
   }
 
   function populatePeriods() {
