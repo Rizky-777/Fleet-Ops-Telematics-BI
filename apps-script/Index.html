@@ -24,7 +24,7 @@
             Apps Script BI • 7 Menu
           </div>
           <h1 class="text-lg font-extrabold tracking-tight text-white">Fleet Ops & Telematics</h1>
-          <p class="text-xs text-slate-400 mt-0.5">12 Bulan • 132 Sheet • Drive ETL</p>
+          <p class="text-xs text-slate-400 mt-0.5">Multi-Bulan • Drive ETL • Sheets</p>
         </div>
 
         <nav class="space-y-1" id="sidebarNav">
@@ -75,7 +75,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select id="periodSelect" class="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-xl px-3.5 py-2 focus:outline-none focus:border-sky-500">
-            <option value="ALL">Semua Periode (12 Bulan)</option>
+            <option value="ALL">Semua Periode</option>
           </select>
           <button id="themeBtn" onclick="toggleTheme()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-700">
             <i data-lucide="moon" class="w-3.5 h-3.5"></i> <span>Dark Mode</span>
@@ -206,23 +206,23 @@
       <section id="tab-drive" class="tab-panel hidden space-y-5">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div class="panel-card space-y-3">
-            <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="folder-open" class="w-4 h-4 text-sky-400"></i> Sumber Google Drive (`Req_Data_12M`)</h3>
-            <p class="text-xs text-slate-400">Daftar file `.xlsx` dibaca langsung dari Drive Folder ID <code class="text-sky-300">1jDwAfpZ78DD1VPLp3AY2QRYFhdC2sp9O</code> via `DriveApp`.</p>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="folder-open" class="w-4 h-4 text-sky-400"></i> Sumber Google Drive (Req_Data_12M)</h3>
+            <p class="text-xs text-slate-400">Daftar file <code>.xlsx</code> dibaca langsung dari Drive Folder ID <code class="text-sky-300">1jDwAfpZ78DD1VPLp3AY2QRYFhdC2sp9O</code> via <code>DriveApp</code>.</p>
             <div class="flex gap-2">
               <button onclick="triggerETL()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-500 text-slate-950 hover:opacity-90">Proses File Baru Sekarang</button>
               <a id="sheetLinkBtn" href="#" target="_blank" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700">Buka Google Sheets Master</a>
             </div>
           </div>
           <div class="panel-card space-y-3">
-            <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="timer" class="w-4 h-4 text-emerald-400"></i> Otomasi Trigger Mingguan (`ScriptApp`)</h3>
-            <p class="text-xs text-slate-400">Jalankan `runMonthlyTelematicsETL` otomatis setiap Senin pukul 07:00 WIB untuk file bulan baru.</p>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="timer" class="w-4 h-4 text-emerald-400"></i> Otomasi Trigger Mingguan (ScriptApp)</h3>
+            <p class="text-xs text-slate-400">Jalankan <code>runMonthlyTelematicsETL</code> otomatis setiap Senin pukul 07:00 WIB untuk file bulan baru.</p>
             <div class="flex items-center gap-3">
               <span id="triggerBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300">Checking...</span>
               <button id="triggerToggleBtn" onclick="toggleTrigger()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Toggle Auto-Sync</button>
             </div>
           </div>
         </div>
-        <div class="panel-card"><h3 class="text-sm font-bold mb-3">Status 12 Workbook `.xlsx` di Google Drive</h3><div id="driveGrid"></div></div>
+        <div class="panel-card"><h3 class="text-sm font-bold mb-3">Status Workbook .xlsx di Google Drive</h3><div id="driveGrid"></div></div>
       </section>
 
       <!-- TAB 7: PRIVACY & LOOKER STUDIO -->
@@ -230,7 +230,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div class="panel-card space-y-2">
             <h3 class="text-sm font-bold text-emerald-400">Status Vault Anonimisasi PII</h3>
-            <p class="text-xs text-slate-300">Plat nomor kendaraan & nama asli pramudi dipetakan secara deterministik dan **tidak pernah dikirim** ke API Web App publik.</p>
+            <p class="text-xs text-slate-300">Plat nomor kendaraan & nama asli pramudi dipetakan secara deterministik dan <strong>tidak pernah dikirim</strong> ke API Web App publik.</p>
             <div class="grid grid-cols-2 gap-3 pt-2">
               <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-[11px] text-slate-400">Unit Termasking</div><div class="text-xl font-bold text-white" id="pUnitCount">-</div></div>
               <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-[11px] text-slate-400">Pramudi Termasking</div><div class="text-xl font-bold text-white" id="pDrvCount">-</div></div>
