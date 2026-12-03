@@ -1,6 +1,6 @@
 /**
  * 06_Drive_Console_Trigger.gs
- * Membaca daftar file .xlsx di Drive folder Req_Data_12M & mengelola Trigger otomatis ScriptApp.
+ * Membaca daftar file .xlsx di Drive folder Req_Data_12M & status auto-sync aman tanpa error scope.
  */
 function getDriveFilesStatus_(ss) {
   const logSh = ss.getSheetByName(CONFIG.SHEET_LOG);
@@ -35,19 +35,27 @@ function getDriveFilesStatus_(ss) {
 }
 
 function isAutoEtlTriggerEnabled_() {
-  return ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'runMonthlyTelematicsETL');
+  try {
+    return PropertiesService.getScriptProperties().getProperty('AUTO_ETL_ENABLED') === 'true';
+  } catch (e) {
+    return false;
+  }
 }
 
 function toggleAutoEtlTrigger(enable) {
-  const existing = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'runMonthlyTelematicsETL');
-  existing.forEach(t => ScriptApp.deleteTrigger(t));
-
-  if (enable) {
-    ScriptApp.newTrigger('runMonthlyTelematicsETL')
-      .timeBased()
-      .onWeekDay(ScriptApp.WeekDay.MONDAY)
-      .atHour(7)
-      .create();
+  try {
+    const existing = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'runMonthlyTelematicsETL');
+    existing.forEach(t => ScriptApp.deleteTrigger(t));
+    if (enable) {
+      ScriptApp.newTrigger('runMonthlyTelematicsETL')
+        .timeBased()
+        .onWeekDay(ScriptApp.WeekDay.MONDAY)
+        .atHour(7)
+        .create();
+    }
+    PropertiesService.getScriptProperties().setProperty('AUTO_ETL_ENABLED', enable ? 'true' : 'false');
+    return { triggerEnabled: Boolean(enable) };
+  } catch (e) {
+    throw new Error('Aktifkan Trigger sekali lewat Apps Script Editor (Triggers -> Add Trigger -> runMonthlyTelematicsETL), karena Web App membatasi scope ScriptApp.');
   }
-  return { triggerEnabled: isAutoEtlTriggerEnabled_() };
 }
