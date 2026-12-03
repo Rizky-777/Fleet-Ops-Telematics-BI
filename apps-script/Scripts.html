@@ -3,6 +3,20 @@
   let RAW = null;
   let charts = {};
   let grids = {};
+
+  function toggleTheme() {
+    const html = document.documentElement;
+    const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    const btn = document.getElementById('themeBtn');
+    if (btn) {
+      btn.innerHTML = next === 'dark'
+        ? '<i data-lucide="sun" class="w-3.5 h-3.5"></i> <span>Light Mode</span>'
+        : '<i data-lucide="moon" class="w-3.5 h-3.5"></i> <span>Dark Mode</span>';
+      lucide.createIcons();
+    }
+    if (RAW) renderActiveView();
+  }
   const TAB_META = {
     overview: ['Executive Overview & Target SLA', 'Ringkasan kinerja operasional armada 12 bulan & perbandingan Month-over-Month.'],
     corridor: ['Analisis Koridor & Performa Rute', 'Komparasi utilisasi armada dan jarak tempuh antar koridor operasi.'],

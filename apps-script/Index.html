@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id" class="dark">
+<html lang="id" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -77,6 +77,9 @@
           <select id="periodSelect" class="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-xl px-3.5 py-2 focus:outline-none focus:border-sky-500">
             <option value="ALL">Semua Periode (12 Bulan)</option>
           </select>
+          <button id="themeBtn" onclick="toggleTheme()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-700">
+            <i data-lucide="moon" class="w-3.5 h-3.5"></i> <span>Dark Mode</span>
+          </button>
           <button id="syncBtn" onclick="triggerETL()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-sky-500 to-cyan-500 text-slate-950 hover:opacity-90 transition">
             <i data-lucide="play" class="w-4 h-4"></i> Jalankan ETL Drive
           </button>
