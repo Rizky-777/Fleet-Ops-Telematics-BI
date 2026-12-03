@@ -1,0 +1,129 @@
+<script>
+  lucide.createIcons();
+  let RAW = null;
+  let charts = {};
+  let unitGrid = null;
+
+  function loadData() {
+    document.getElementById('statusBar').querySelector('span').textContent = 'Mengambil data terbaru dari Google Sheets...';
+    google.script.run
+      .withSuccessHandler(res => {
+        RAW = res;
+        populatePeriods();
+        render();
+        document.getElementById('statusBar').querySelector('span').textContent =
+          'Terhubung ke Google Sheets (' + res.monthlyKpi.length + ' periode) • Diperbarui: ' + new Date(res.generatedAt).toLocaleString('id-ID');
+      })
+      .withFailureHandler(err => {
+        document.getElementById('statusBar').querySelector('span').textContent = 'Gagal memuat data: ' + err.message;
+      })
+      .getDashboardData();
+  }
+
+  function triggerETL() {
+    const btn = document.getElementById('syncBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> Memproses Drive...';
+    lucide.createIcons();
+    google.script.run
+      .withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i> Jalankan ETL Drive';
+        lucide.createIcons();
+        alert('ETL selesai! File baru diproses: ' + res.processedCount);
+        loadData();
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i> Jalankan ETL Drive';
+        lucide.createIcons();
+        alert('Error ETL: ' + err.message);
+      })
+      .runMonthlyTelematicsETL(true);
+  }
+
+  function populatePeriods() {
+    const sel = document.getElementById('periodSelect');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="ALL">Semua Periode (12 Bulan)</option>';
+    (RAW.monthlyKpi || []).forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.Periode;
+      opt.textContent = m.Periode;
+      sel.appendChild(opt);
+    });
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    sel.onchange = render;
+  }
+
+  function render() {
+    if (!RAW) return;
+    const p = document.getElementById('periodSelect').value;
+    const kpis = p === 'ALL' ? RAW.monthlyKpi : RAW.monthlyKpi.filter(x => x.Periode === p);
+    const units = p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p);
+    const dwell = p === 'ALL' ? RAW.dwell : RAW.dwell.filter(x => x.Periode === p);
+
+    const sum = (arr, k) => arr.reduce((a, b) => a + (Number(b[k]) || 0), 0);
+    document.getElementById('kMileage').textContent = sum(kpis, 'Total_Mileage_Km').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' km';
+    document.getElementById('kTrips').textContent = sum(kpis, 'Total_Sub_Trips').toLocaleString('id-ID') + ' sub-trips';
+    document.getElementById('kUnits').textContent = kpis.length ? Math.max(...kpis.map(x => Number(x.Total_Units) || 0)) : 0;
+    document.getElementById('kMoving').textContent = sum(kpis, 'Moving_Units') + ' snapshot bergerak';
+    document.getElementById('kDwell').textContent = sum(kpis, 'Total_Dwell_Hours').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam';
+    document.getElementById('kDwellEvents').textContent = sum(kpis, 'Dwell_Events').toLocaleString('id-ID') + ' kejadian parkir';
+    const anom = sum(kpis, 'Missing_Driver') + sum(kpis, 'Zero_Odometer') + sum(kpis, 'Stale_GPS');
+    document.getElementById('kAnomaly').textContent = anom.toLocaleString('id-ID') + ' flags';
+
+    renderCharts(RAW.monthlyKpi, dwell);
+    renderGrid(units);
+  }
+
+  function renderGrid(units) {
+    const rows = units.map(u => [
+      u.Periode,
+      u.Unit_ID,
+      u.Driver_ID,
+      u.Region,
+      u.Status,
+      Number(u.Monthly_Mileage_Km || 0).toLocaleString('id-ID'),
+      gridjs.html(`<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.Has_Anomaly ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${u.Anomaly_Detail || 'CLEAN'}</span>`)
+    ]);
+
+    if (unitGrid) {
+      unitGrid.updateConfig({ data: rows }).forceRender();
+    } else {
+      unitGrid = new gridjs.Grid({
+        columns: ['Periode', 'Unit', 'Driver', 'Koridor', 'Status', 'Mileage (km)', 'Audit'],
+        data: rows,
+        search: true,
+        sort: true,
+        pagination: { limit: 10 }
+      }).render(document.getElementById('unitGrid'));
+    }
+  }
+
+  function renderCharts(monthly, dwell) {
+    if (charts.trend) charts.trend.destroy();
+    charts.trend = new Chart(document.getElementById('trendChart'), {
+      type: 'bar',
+      data: {
+        labels: monthly.map(m => m.Periode),
+        datasets: [
+          { label: 'Mileage (km)', data: monthly.map(m => Number(m.Total_Mileage_Km) || 0), backgroundColor: 'rgba(56,189,248,.65)', borderRadius: 6 },
+          { label: 'Dwell Hours', data: monthly.map(m => Number(m.Total_Dwell_Hours) || 0), type: 'line', borderColor: '#fbbf24', tension: .35 }
+        ]
+      },
+      options: { plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+    });
+
+    const buckets = {};
+    dwell.forEach(d => { buckets[d.Dwell_Bucket] = (buckets[d.Dwell_Bucket] || 0) + (Number(d.Total_Idle_Hours) || 0); });
+    if (charts.dwell) charts.dwell.destroy();
+    charts.dwell = new Chart(document.getElementById('dwellChart'), {
+      type: 'doughnut',
+      data: { labels: Object.keys(buckets), datasets: [{ data: Object.values(buckets), backgroundColor: ['#38bdf8', '#34d399', '#fbbf24', '#f97316', '#fb7185'], borderWidth: 0 }] },
+      options: { plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
+    });
+  }
+
+  loadData();
+</script>
