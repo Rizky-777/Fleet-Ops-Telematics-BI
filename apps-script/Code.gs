@@ -7,7 +7,7 @@
  */
 
 const CONFIG = {
-  RAW_FOLDER_ID: 'GANTI_DENGAN_FOLDER_ID_GOOGLE_DRIVE_ANDA',
+  RAW_FOLDER_ID: '1uFsMbvLjr1wOmQwaKogP-kaK0tonIaXd',
   SHEET_KPI: 'Master_Monthly_KPI',
   SHEET_UNITS: 'Master_Units',
   SHEET_DWELL: 'Master_Dwell_Time',
@@ -15,6 +15,42 @@ const CONFIG = {
   SHEET_LOG: 'Processed_Files_Log',
   SHEET_MAP: 'Mapping_Anonim_Private'
 };
+
+function doGet() {
+  return HtmlService.createTemplateFromFile('Dashboard')
+    .evaluate()
+    .setTitle('Fleet Ops & Telematics BI — Google Apps Script')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function getDashboardData() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const kpiSh = ss.getSheetByName(CONFIG.SHEET_KPI);
+  const unitSh = ss.getSheetByName(CONFIG.SHEET_UNITS);
+  const dwellSh = ss.getSheetByName(CONFIG.SHEET_DWELL);
+  const auditSh = ss.getSheetByName(CONFIG.SHEET_AUDIT);
+
+  const readRows = (sh) => {
+    if (!sh || sh.getLastRow() < 2) return [];
+    const vals = sh.getDataRange().getValues();
+    const headers = vals[0];
+    return vals.slice(1).map(r => {
+      const obj = {};
+      headers.forEach((h, i) => { obj[h] = r[i]; });
+      return obj;
+    });
+  };
+
+  return {
+    spreadsheetUrl: ss.getUrl(),
+    folderId: CONFIG.RAW_FOLDER_ID,
+    monthlyKpi: readRows(kpiSh),
+    units: readRows(unitSh),
+    dwell: readRows(dwellSh),
+    audits: readRows(auditSh),
+    generatedAt: new Date().toISOString()
+  };
+}
 
 function onOpen() {
   SpreadsheetApp.getUi()
@@ -46,7 +82,7 @@ function initializeMasterSheets() {
   });
 }
 
-function runMonthlyTelematicsETL() {
+function runMonthlyTelematicsETL(silent) {
   initializeMasterSheets();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const logSheet = ss.getSheetByName(CONFIG.SHEET_LOG);
@@ -59,6 +95,7 @@ function runMonthlyTelematicsETL() {
   const folder = DriveApp.getFolderById(CONFIG.RAW_FOLDER_ID);
   const files = folder.getFiles();
   const maps = loadAnonymizationMaps_(ss);
+  let processedCount = 0;
 
   while (files.hasNext()) {
     const file = files.next();
@@ -72,6 +109,7 @@ function runMonthlyTelematicsETL() {
       const srcSs = SpreadsheetApp.openById(tempSheetId);
       processSingleMonthWorkbook_(ss, srcSs, periode, maps);
       logSheet.appendRow([fileName, periode, new Date()]);
+      processedCount++;
     } finally {
       // Hapus file Google Sheet sementara agar Drive tetap bersih
       DriveApp.getFileById(tempSheetId).setTrashed(true);
@@ -79,17 +117,28 @@ function runMonthlyTelematicsETL() {
   }
 
   saveAnonymizationMaps_(ss, maps);
-  SpreadsheetApp.getUi().alert('ETL Multi-Bulan Selesai! Semua file baru telah dibersihkan & dianonimisasi.');
+  if (!silent) {
+    try {
+      SpreadsheetApp.getUi().alert('ETL Multi-Bulan Selesai! File baru diproses: ' + processedCount);
+    } catch (e) {}
+  }
+  return { processedCount: processedCount };
 }
 
 function convertXlsxToSheet_(file) {
   const blob = file.getBlob();
-  const resource = {
+  // Mendukung Drive API v3 (create) maupun v2 (insert)
+  if (typeof Drive !== 'undefined' && Drive.Files && typeof Drive.Files.create === 'function') {
+    const converted = Drive.Files.create({
+      name: '[TEMP_ETL] ' + file.getName(),
+      mimeType: MimeType.GOOGLE_SHEETS
+    }, blob);
+    return converted.id;
+  }
+  const converted = Drive.Files.insert({
     title: '[TEMP_ETL] ' + file.getName(),
     mimeType: MimeType.GOOGLE_SHEETS
-  };
-  // Mendukung Drive API v2 (default Apps Script Advanced Service)
-  const converted = Drive.Files.insert(resource, blob);
+  }, blob);
   return converted.id;
 }
 

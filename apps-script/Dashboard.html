@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fleet Ops & Telematics BI — Apps Script</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root { --bg:#080e1a; --card:#10192b; --border:#1f2e47; --text:#e2e8f0; --muted:#94a3b8; --cyan:#38bdf8; --emerald:#34d399; --amber:#fbbf24; --rose:#fb7185; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:Inter,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); padding:24px; }
+    .wrap { max-width:1200px; margin:0 auto; }
+    .hdr { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:20px; padding-bottom:16px; border-bottom:1px solid var(--border); }
+    .badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--cyan); background:rgba(56,189,248,.12); border:1px solid rgba(56,189,248,.3); padding:4px 10px; border-radius:999px; margin-bottom:6px; }
+    h1 { font-size:22px; font-weight:800; }
+    .sub { font-size:13px; color:var(--muted); margin-top:4px; }
+    .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    select, button { background:var(--card); color:var(--text); border:1px solid var(--border); padding:8px 12px; border-radius:8px; font-size:13px; cursor:pointer; }
+    button.primary { background:rgba(56,189,248,.16); border-color:var(--cyan); color:var(--cyan); font-weight:600; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:18px; }
+    .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+    .kpi .lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    .kpi .val { font-size:24px; font-weight:800; margin-top:6px; }
+    .kpi .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:14px; margin-bottom:18px; }
+    .panel { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .panel h2 { font-size:14px; font-weight:700; margin-bottom:12px; color:#f8fafc; }
+    .tbl-wrap { overflow-x:auto; max-height:360px; }
+    table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--card); }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+    .ok { background:rgba(52,211,153,.15); color:var(--emerald); }
+    .warn { background:rgba(251,113,133,.15); color:var(--rose); }
+    #statusBar { font-size:12px; color:var(--muted); margin-bottom:12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <div>
+        <span class="badge">Google Apps Script Live Web App</span>
+        <h1>Fleet Operations, Dwell-Time & Telematics BI</h1>
+        <div class="sub">Sumber langsung dari Google Sheets & Drive ETL (Folder ID: 1uFsMbvLjr1wOmQwaKogP-kaK0tonIaXd)</div>
+      </div>
+      <div class="controls">
+        <select id="periodSelect"><option value="ALL">Semua Periode</option></select>
+        <button class="primary" id="syncBtn" onclick="triggerETL()">Jalankan ETL Drive</button>
+        <button onclick="loadData()">Refresh</button>
+      </div>
+    </div>
+
+    <div id="statusBar">Memuat data dari Google Sheets...</div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Total Jarak Tempuh</div><div class="val" id="kMileage">-</div><div class="hint" id="kTrips">- sub-trips</div></div>
+      <div class="kpi"><div class="lbl">Unit Terpantau</div><div class="val" id="kUnits">-</div><div class="hint" id="kMoving">- bergerak</div></div>
+      <div class="kpi"><div class="lbl">Total Dwell-Time</div><div class="val" id="kDwell">-</div><div class="hint" id="kDwellEvents">- kejadian parkir</div></div>
+      <div class="kpi"><div class="lbl">Anomali Telemetri</div><div class="val" id="kAnomaly">-</div><div class="hint">Missing Driver / 0-Odo / Stale GPS</div></div>
+    </div>
+
+    <div class="grid">
+      <div class="panel"><h2>Tren Jarak Tempuh & Jam Berkendara Bulanan</h2><canvas id="trendChart" height="170"></canvas></div>
+      <div class="panel"><h2>Distribusi Durasi Parkir (Dwell-Time)</h2><canvas id="dwellChart" height="170"></canvas></div>
+    </div>
+
+    <div class="panel">
+      <h2>Sampel Unit & Audit Kualitas Data (Anonim)</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Periode</th><th>Unit</th><th>Driver</th><th>Koridor</th><th>Status</th><th>Mileage (km)</th><th>Audit</th></tr></thead>
+          <tbody id="unitBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let RAW = null;
+    let charts = {};
+
+    function loadData() {
+      document.getElementById('statusBar').textContent = 'Mengambil data terbaru dari Google Sheets...';
+      google.script.run
+        .withSuccessHandler(res => {
+          RAW = res;
+          populatePeriods();
+          render();
+          document.getElementById('statusBar').textContent =
+            'Terhubung ke Google Sheets (' + res.monthlyKpi.length + ' periode) • Diperbarui: ' + new Date(res.generatedAt).toLocaleString('id-ID');
+        })
+        .withFailureHandler(err => {
+          document.getElementById('statusBar').textContent = 'Gagal memuat data: ' + err.message;
+        })
+        .getDashboardData();
+    }
+
+    function triggerETL() {
+      const btn = document.getElementById('syncBtn');
+      btn.disabled = true;
+      btn.textContent = 'Memproses Drive...';
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false;
+          btn.textContent = 'Jalankan ETL Drive';
+          alert('ETL selesai! File baru diproses: ' + res.processedCount);
+          loadData();
+        })
+        .withFailureHandler(err => {
+          btn.disabled = false;
+          btn.textContent = 'Jalankan ETL Drive';
+          alert('Error ETL: ' + err.message);
+        })
+        .runMonthlyTelematicsETL(true);
+    }
+
+    function populatePeriods() {
+      const sel = document.getElementById('periodSelect');
+      const cur = sel.value;
+      sel.innerHTML = '<option value="ALL">Semua Periode</option>';
+      (RAW.monthlyKpi || []).forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.Periode;
+        opt.textContent = m.Periode;
+        sel.appendChild(opt);
+      });
+      if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+      sel.onchange = render;
+    }
+
+    function render() {
+      if (!RAW) return;
+      const p = document.getElementById('periodSelect').value;
+      const kpis = p === 'ALL' ? RAW.monthlyKpi : RAW.monthlyKpi.filter(x => x.Periode === p);
+      const units = p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p);
+      const dwell = p === 'ALL' ? RAW.dwell : RAW.dwell.filter(x => x.Periode === p);
+
+      const sum = (arr, k) => arr.reduce((a, b) => a + (Number(b[k]) || 0), 0);
+      document.getElementById('kMileage').textContent = sum(kpis, 'Total_Mileage_Km').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' km';
+      document.getElementById('kTrips').textContent = sum(kpis, 'Total_Sub_Trips').toLocaleString('id-ID') + ' sub-trips';
+      document.getElementById('kUnits').textContent = kpis.length ? Math.max(...kpis.map(x => Number(x.Total_Units) || 0)) : 0;
+      document.getElementById('kMoving').textContent = sum(kpis, 'Moving_Units') + ' snapshot bergerak';
+      document.getElementById('kDwell').textContent = sum(kpis, 'Total_Dwell_Hours').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam';
+      document.getElementById('kDwellEvents').textContent = sum(kpis, 'Dwell_Events').toLocaleString('id-ID') + ' kejadian parkir';
+      const anom = sum(kpis, 'Missing_Driver') + sum(kpis, 'Zero_Odometer') + sum(kpis, 'Stale_GPS');
+      document.getElementById('kAnomaly').textContent = anom.toLocaleString('id-ID') + ' flags';
+
+      renderCharts(RAW.monthlyKpi, dwell);
+      const tbody = document.getElementById('unitBody');
+      tbody.innerHTML = units.slice(0, 120).map(u => `
+        <tr>
+          <td>${u.Periode}</td>
+          <td><strong>${u.Unit_ID}</strong></td>
+          <td>${u.Driver_ID}</td>
+          <td>${u.Region}</td>
+          <td>${u.Status}</td>
+          <td>${Number(u.Monthly_Mileage_Km || 0).toLocaleString('id-ID')}</td>
+          <td><span class="pill ${u.Has_Anomaly ? 'warn' : 'ok'}">${u.Anomaly_Detail || 'CLEAN'}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    function renderCharts(monthly, dwell) {
+      if (charts.trend) charts.trend.destroy();
+      charts.trend = new Chart(document.getElementById('trendChart'), {
+        type: 'bar',
+        data: {
+          labels: monthly.map(m => m.Periode),
+          datasets: [
+            { label: 'Mileage (km)', data: monthly.map(m => Number(m.Total_Mileage_Km) || 0), backgroundColor: 'rgba(56,189,248,.6)' },
+            { label: 'Dwell Hours', data: monthly.map(m => Number(m.Total_Dwell_Hours) || 0), type: 'line', borderColor: '#fbbf24', tension: .3 }
+          ]
+        },
+        options: { plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+      });
+
+      const buckets = {};
+      dwell.forEach(d => { buckets[d.Dwell_Bucket] = (buckets[d.Dwell_Bucket] || 0) + (Number(d.Total_Idle_Hours) || 0); });
+      if (charts.dwell) charts.dwell.destroy();
+      charts.dwell = new Chart(document.getElementById('dwellChart'), {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(buckets),
+          datasets: [{ data: Object.values(buckets), backgroundColor: ['#38bdf8', '#34d399', '#fbbf24', '#f97316', '#fb7185'] }]
+        },
+        options: { plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
+      });
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
