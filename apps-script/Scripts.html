@@ -2,26 +2,281 @@
   lucide.createIcons();
   let RAW = null;
   let charts = {};
-  let unitGrid = null;
+  let grids = {};
+  const TAB_META = {
+    overview: ['Executive Overview & Target SLA', 'Ringkasan kinerja operasional armada 12 bulan & perbandingan Month-over-Month.'],
+    corridor: ['Analisis Koridor & Performa Rute', 'Komparasi utilisasi armada dan jarak tempuh antar koridor operasi.'],
+    unit: ['Profiling Unit & Pramudi (Drill-Down 12 Bulan)', 'Riwayat historis tiap unit teranonimisasi beserta tabel pintar Grid.js.'],
+    dwell: ['Audit Dwell-Time & Simulator Biaya Idle', 'Distribusi 5 bucket durasi parkir dan estimasi dampak pemborosan BBM.'],
+    anomalies: ['Log Anomali & Validasi Kualitas Data', 'Audit temuan MISSING_DRIVER, ZERO_ODOMETER, dan STALE_GPS.'],
+    drive: ['Drive ETL Console & Auto-Trigger', 'Monitoring live 12 file .xlsx di Google Drive dan penjadwalan trigger otomatis.'],
+    privacy: ['Privacy Vault & Looker Studio', 'Status anonimisasi PII dan panduan koneksi Looker Studio.']
+  };
+
+  function switchTab(id) {
+    document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+    document.getElementById('tab-' + id).classList.remove('hidden');
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    document.getElementById('viewTitle').textContent = TAB_META[id][0];
+    document.getElementById('viewDesc').textContent = TAB_META[id][1];
+    renderActiveView();
+  }
 
   function loadData() {
-    document.getElementById('statusBar').querySelector('span').textContent = 'Mengambil data terbaru dari Google Sheets...';
+    document.getElementById('statusBar').textContent = 'Mengambil data dari Google Sheets...';
     google.script.run
       .withSuccessHandler(res => {
-        if (!res) {
-          document.getElementById('statusBar').querySelector('span').textContent = 'Data kosong / gagal serialisasi dari Apps Script.';
-          return;
-        }
+        if (!res) { document.getElementById('statusBar').textContent = 'Data kosong dari server.'; return; }
         RAW = res;
-        populatePeriods();
-        render();
-        document.getElementById('statusBar').querySelector('span').textContent =
-          'Terhubung ke Google Sheets (' + res.monthlyKpi.length + ' periode) • Diperbarui: ' + new Date(res.generatedAt).toLocaleString('id-ID');
+        populateFilters();
+        renderActiveView();
+        document.getElementById('statusBar').textContent = res.monthlyKpi.length + ' periode • ' + new Date(res.generatedAt).toLocaleTimeString('id-ID');
       })
       .withFailureHandler(err => {
-        document.getElementById('statusBar').querySelector('span').textContent = 'Gagal memuat data: ' + err.message;
+        document.getElementById('statusBar').textContent = 'Error: ' + err.message;
       })
       .getDashboardData();
+  }
+
+  function populateFilters() {
+    const sel = document.getElementById('periodSelect');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="ALL">Semua Periode (12 Bulan)</option>';
+    (RAW.monthlyKpi || []).forEach(m => sel.appendChild(new Option(m.Periode, m.Periode)));
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+    sel.onchange = renderActiveView;
+
+    const cSel = document.getElementById('corridorFilter');
+    const cCur = cSel.value;
+    const regions = [...new Set((RAW.units || []).map(u => u.Region).filter(Boolean))].sort();
+    cSel.innerHTML = '<option value="ALL">Semua Koridor</option>';
+    regions.forEach(r => cSel.appendChild(new Option(r, r)));
+    if ([...cSel.options].some(o => o.value === cCur)) cSel.value = cCur;
+
+    const uSel = document.getElementById('unitSelect');
+    const uCur = uSel.value;
+    const unitIds = [...new Set((RAW.units || []).map(u => u.Unit_ID).filter(Boolean))].sort();
+    uSel.innerHTML = '';
+    unitIds.forEach(id => uSel.appendChild(new Option(id, id)));
+    if (unitIds.includes(uCur)) uSel.value = uCur;
+
+    document.getElementById('sheetLinkBtn').href = RAW.spreadsheetUrl || '#';
+    document.getElementById('pUnitCount').textContent = RAW.privacyStats?.unitMaskedCount || 0;
+    document.getElementById('pDrvCount').textContent = RAW.privacyStats?.drvMaskedCount || 0;
+  }
+
+  function getFiltered() {
+    const p = document.getElementById('periodSelect').value;
+    return {
+      p,
+      kpis: p === 'ALL' ? RAW.monthlyKpi : RAW.monthlyKpi.filter(x => x.Periode === p),
+      units: p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p),
+      dwell: p === 'ALL' ? RAW.dwell : RAW.dwell.filter(x => x.Periode === p),
+      audits: p === 'ALL' ? RAW.audits : RAW.audits.filter(x => x.Periode === p)
+    };
+  }
+
+  function renderActiveView() {
+    if (!RAW) return;
+    renderOverview();
+    renderCorridorView();
+    renderUnitProfile();
+    renderDwellView();
+    renderAnomalyView();
+    renderDriveView();
+  }
+
+  function renderOverview() {
+    const { p, kpis, units } = getFiltered();
+    const sum = (arr, k) => arr.reduce((a, b) => a + (Number(b[k]) || 0), 0);
+    const totalKm = sum(kpis, 'Total_Mileage_Km');
+    const totalTrips = sum(kpis, 'Total_Sub_Trips');
+    const driveHrs = sum(kpis, 'Active_Drive_Hours');
+    const dwellHrs = sum(kpis, 'Total_Dwell_Hours');
+    const utilPct = (driveHrs + dwellHrs) > 0 ? ((driveHrs / (driveHrs + dwellHrs)) * 100).toFixed(1) : '0.0';
+    const anom = sum(kpis, 'Missing_Driver') + sum(kpis, 'Zero_Odometer') + sum(kpis, 'Stale_GPS');
+
+    document.getElementById('kMileage').textContent = totalKm.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' km';
+    document.getElementById('kTrips').textContent = totalTrips.toLocaleString('id-ID') + ' trips';
+    document.getElementById('kDriveHrs').textContent = driveHrs.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam berkendara aktif';
+    document.getElementById('kDwell').textContent = dwellHrs.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam';
+    document.getElementById('kUtilRatio').textContent = 'Productive Utilization: ' + utilPct + '%';
+    document.getElementById('kUnits').textContent = (kpis.length ? Math.max(...kpis.map(x => Number(x.Total_Units) || 0)) : 0) + ' unit';
+    document.getElementById('kAnomaly').textContent = anom + ' flags terdeteksi';
+
+    let deltaText = 'Agregat ' + RAW.monthlyKpi.length + ' bulan';
+    if (p !== 'ALL') {
+      const idx = RAW.monthlyKpi.findIndex(x => x.Periode === p);
+      if (idx > 0) {
+        const prev = Number(RAW.monthlyKpi[idx - 1].Total_Mileage_Km) || 1;
+        const diff = (((totalKm - prev) / prev) * 100).toFixed(1);
+        deltaText = (diff >= 0 ? '▲ +' : '▼ ') + diff + '% vs ' + RAW.monthlyKpi[idx - 1].Periode;
+      } else deltaText = 'Bulan awal dataset';
+    }
+    document.getElementById('kMileageDelta').textContent = deltaText;
+
+    if (charts.trend) charts.trend.destroy();
+    charts.trend = new Chart(document.getElementById('trendChart'), {
+      type: 'bar',
+      data: {
+        labels: RAW.monthlyKpi.map(m => m.Periode),
+        datasets: [
+          { label: 'Mileage (km)', data: RAW.monthlyKpi.map(m => Number(m.Total_Mileage_Km) || 0), backgroundColor: 'rgba(56,189,248,.65)', borderRadius: 5, yAxisID: 'y' },
+          { label: 'Active Drive (h)', data: RAW.monthlyKpi.map(m => Number(m.Active_Drive_Hours) || 0), type: 'line', borderColor: '#34d399', tension: .3, yAxisID: 'y1' },
+          { label: 'Dwell Idle (h)', data: RAW.monthlyKpi.map(m => Number(m.Total_Dwell_Hours) || 0), type: 'line', borderColor: '#fbbf24', tension: .3, yAxisID: 'y1' }
+        ]
+      },
+      options: {
+        plugins: { legend: { labels: { color: '#cbd5e1' } } },
+        scales: {
+          x: { ticks: { color: '#94a3b8' } },
+          y: { position: 'left', ticks: { color: '#38bdf8' } },
+          y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#fbbf24' } }
+        }
+      }
+    });
+
+    const regMap = {};
+    units.forEach(u => { regMap[u.Region] = (regMap[u.Region] || 0) + 1; });
+    if (charts.corPie) charts.corPie.destroy();
+    charts.corPie = new Chart(document.getElementById('corridorPieChart'), {
+      type: 'doughnut',
+      data: { labels: Object.keys(regMap), datasets: [{ data: Object.values(regMap), backgroundColor: ['#38bdf8', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#94a3b8'], borderWidth: 0 }] },
+      options: { plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 10 } } } }
+    });
+  }
+
+  function renderCorridorView() {
+    const { units } = getFiltered();
+    const cf = document.getElementById('corridorFilter').value;
+    const sf = document.getElementById('statusFilter').value;
+    const filtered = units.filter(u => (cf === 'ALL' || u.Region === cf) && (sf === 'ALL' || u.Status === sf));
+
+    const agg = {};
+    const unitKm = {};
+    filtered.forEach(u => {
+      if (!agg[u.Region]) agg[u.Region] = { rows: 0, km: 0, anom: 0 };
+      agg[u.Region].rows++;
+      agg[u.Region].km += Number(u.Monthly_Mileage_Km) || 0;
+      if (u.Has_Anomaly) agg[u.Region].anom++;
+      unitKm[u.Unit_ID] = (unitKm[u.Unit_ID] || 0) + (Number(u.Monthly_Mileage_Km) || 0);
+    });
+
+    if (charts.corBar) charts.corBar.destroy();
+    charts.corBar = new Chart(document.getElementById('corridorBarChart'), {
+      type: 'bar',
+      data: { labels: Object.keys(agg), datasets: [{ label: 'Total Mileage (km)', data: Object.values(agg).map(x => Math.round(x.km)), backgroundColor: '#38bdf8', borderRadius: 6 }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+    });
+
+    const top10 = Object.entries(unitKm).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (charts.topU) charts.topU.destroy();
+    charts.topU = new Chart(document.getElementById('topUnitsChart'), {
+      type: 'bar',
+      data: { labels: top10.map(x => x[0]), datasets: [{ label: 'km', data: top10.map(x => Math.round(x[1])), backgroundColor: '#34d399', borderRadius: 6 }] },
+      options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+    });
+
+    const rows = Object.entries(agg).map(([reg, v]) => [
+      reg, v.rows, Math.round(v.km).toLocaleString('id-ID') + ' km',
+      (v.km / Math.max(1, v.rows)).toFixed(1) + ' km',
+      ((v.anom / Math.max(1, v.rows)) * 100).toFixed(1) + '%'
+    ]);
+    mountGrid('corridorSummaryGrid', ['Koridor', 'Observasi', 'Total Mileage', 'Rata-rata/Obs', 'Anomaly Rate'], rows, 8);
+  }
+
+  function renderUnitProfile() {
+    const uId = document.getElementById('unitSelect').value;
+    const hist = RAW.units.filter(u => u.Unit_ID === uId).sort((a, b) => String(a.Periode).localeCompare(String(b.Periode)));
+    const totKm = hist.reduce((a, b) => a + (Number(b.Monthly_Mileage_Km) || 0), 0);
+    const drvs = [...new Set(hist.map(h => h.Driver_ID))];
+    const regs = [...new Set(hist.map(h => h.Region))];
+    const anoms = hist.filter(h => h.Has_Anomaly).length;
+
+    document.getElementById('unitProfileStats').innerHTML = `
+      <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-slate-400">Total Mileage 12M</div><div class="text-base font-bold text-white">${Math.round(totKm).toLocaleString('id-ID')} km</div></div>
+      <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-slate-400">Pramudi Terhubung</div><div class="text-base font-bold text-sky-300">${drvs.join(', ') || '-'}</div></div>
+      <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-slate-400">Koridor Utama</div><div class="text-base font-bold text-emerald-300">${regs[0] || '-'}</div></div>
+      <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-slate-400">Bulan Beranomali</div><div class="text-base font-bold text-rose-300">${anoms} / ${hist.length} bulan</div></div>
+    `;
+
+    if (charts.unitH) charts.unitH.destroy();
+    charts.unitH = new Chart(document.getElementById('unitHistoryChart'), {
+      type: 'line',
+      data: { labels: hist.map(h => h.Periode), datasets: [{ label: uId + ' Mileage (km)', data: hist.map(h => Number(h.Monthly_Mileage_Km) || 0), borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,.15)', fill: true, tension: .3 }] },
+      options: { plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+    });
+
+    const { units } = getFiltered();
+    const uRows = units.map(u => [
+      u.Periode, u.Unit_ID, u.Driver_ID, u.Region, u.Status,
+      Number(u.Monthly_Mileage_Km || 0).toLocaleString('id-ID'),
+      gridjs.html(`<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.Has_Anomaly ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${u.Anomaly_Detail || 'CLEAN'}</span>`)
+    ]);
+    mountGrid('unitGrid', ['Periode', 'Unit', 'Driver', 'Koridor', 'Status', 'Mileage (km)', 'Audit'], uRows, 10);
+  }
+
+  function renderDwellView() {
+    const { dwell } = getFiltered();
+    const bMap = {};
+    dwell.forEach(d => {
+      if (!bMap[d.Dwell_Bucket]) bMap[d.Dwell_Bucket] = { ev: 0, hrs: 0 };
+      bMap[d.Dwell_Bucket].ev += Number(d.Event_Count) || 0;
+      bMap[d.Dwell_Bucket].hrs += Number(d.Total_Idle_Hours) || 0;
+    });
+
+    if (charts.dwell) charts.dwell.destroy();
+    charts.dwell = new Chart(document.getElementById('dwellChart'), {
+      type: 'bar',
+      data: { labels: Object.keys(bMap), datasets: [{ label: 'Total Jam Idle', data: Object.values(bMap).map(x => Math.round(x.hrs)), backgroundColor: ['#38bdf8', '#34d399', '#fbbf24', '#f97316', '#fb7185'], borderRadius: 6 }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+    });
+
+    const totalHrs = Object.values(bMap).reduce((a, b) => a + b.hrs, 0);
+    const lph = Number(document.getElementById('simLiterPerHour').value) || 0;
+    const price = Number(document.getElementById('simFuelPrice').value) || 0;
+    const liters = totalHrs * lph;
+    document.getElementById('simTotalLiters').textContent = Math.round(liters).toLocaleString('id-ID') + ' Liter';
+    document.getElementById('simTotalCost').textContent = 'Rp ' + Math.round(liters * price).toLocaleString('id-ID');
+
+    const dRows = Object.entries(bMap).map(([b, v]) => [b, v.ev.toLocaleString('id-ID'), v.hrs.toFixed(1) + ' jam', (v.hrs / Math.max(1, v.ev)).toFixed(2) + ' jam/kejadian']);
+    mountGrid('dwellGrid', ['Durasi Parkir', 'Jumlah Kejadian', 'Total Jam Idle', 'Rata-rata/Kejadian'], dRows, 6);
+  }
+
+  function renderAnomalyView() {
+    const { audits } = getFiltered();
+    const rf = document.getElementById('anomalyRuleFilter').value;
+    const counts = { MISSING_DRIVER: 0, ZERO_ODOMETER: 0, STALE_GPS: 0 };
+    audits.forEach(a => { if (counts[a.Anomaly_Type] !== undefined) counts[a.Anomaly_Type]++; });
+    document.getElementById('anomalyBadges').innerHTML = Object.entries(counts)
+      .map(([k, v]) => `<span class="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200">${k}: <strong class="text-rose-300">${v}</strong></span>`).join('');
+
+    const rows = audits.filter(a => rf === 'ALL' || a.Anomaly_Type === rf).map(a => [a.Periode, a.Unit_ID, a.Anomaly_Type, a.Detail]);
+    mountGrid('anomalyGrid', ['Periode', 'Unit', 'Rule Anomali', 'Detail Temuan'], rows, 12);
+  }
+
+  function renderDriveView() {
+    const b = document.getElementById('triggerBadge');
+    b.textContent = RAW.triggerEnabled ? 'AKTIF (Senin 07:00 WIB)' : 'NONAKTIF';
+    b.className = 'px-2.5 py-1 rounded-full text-xs font-semibold ' + (RAW.triggerEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400');
+
+    const dRows = (RAW.driveFiles || []).map(f => [
+      f.name, f.periode, f.sizeKb + ' KB', f.updatedAt,
+      gridjs.html(`<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${f.processed ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${f.processed ? 'Sudah Diproses' : 'Belum Diproses'}</span>`),
+      f.processedAt
+    ]);
+    mountGrid('driveGrid', ['Nama File', 'Periode', 'Ukuran', 'Update Terakhir', 'Status ETL', 'Diproses Pada'], dRows, 12);
+  }
+
+  function toggleTrigger() {
+    google.script.run
+      .withSuccessHandler(res => {
+        RAW.triggerEnabled = res.triggerEnabled;
+        renderDriveView();
+        Swal.fire({ icon: 'success', title: 'Trigger Diperbarui', text: res.triggerEnabled ? 'Auto-ETL Senin 07:00 WIB aktif!' : 'Auto-ETL dinonaktifkan.', background: '#0f172a', color: '#e2e8f0' });
+      })
+      .withFailureHandler(err => Swal.fire({ icon: 'error', title: 'Error', text: err.message, background: '#0f172a', color: '#e2e8f0' }))
+      .toggleAutoEtlTrigger(!RAW.triggerEnabled);
   }
 
   function triggerETL() {
@@ -48,95 +303,19 @@
 
   function exportXlsx() {
     if (!RAW || !RAW.units || !RAW.units.length) return;
-    const p = document.getElementById('periodSelect').value;
-    const rows = p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p);
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const { p, units } = getFiltered();
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Fleet_Units');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(units), 'Fleet_Units');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(RAW.monthlyKpi), 'Monthly_KPI');
     XLSX.writeFile(wb, 'Fleet_Ops_BI_' + p + '.xlsx');
   }
 
-  function populatePeriods() {
-    const sel = document.getElementById('periodSelect');
-    const cur = sel.value;
-    sel.innerHTML = '<option value="ALL">Semua Periode (12 Bulan)</option>';
-    (RAW.monthlyKpi || []).forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m.Periode;
-      opt.textContent = m.Periode;
-      sel.appendChild(opt);
-    });
-    if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
-    sel.onchange = render;
-  }
-
-  function render() {
-    if (!RAW) return;
-    const p = document.getElementById('periodSelect').value;
-    const kpis = p === 'ALL' ? RAW.monthlyKpi : RAW.monthlyKpi.filter(x => x.Periode === p);
-    const units = p === 'ALL' ? RAW.units : RAW.units.filter(x => x.Periode === p);
-    const dwell = p === 'ALL' ? RAW.dwell : RAW.dwell.filter(x => x.Periode === p);
-
-    const sum = (arr, k) => arr.reduce((a, b) => a + (Number(b[k]) || 0), 0);
-    document.getElementById('kMileage').textContent = sum(kpis, 'Total_Mileage_Km').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' km';
-    document.getElementById('kTrips').textContent = sum(kpis, 'Total_Sub_Trips').toLocaleString('id-ID') + ' sub-trips';
-    document.getElementById('kUnits').textContent = kpis.length ? Math.max(...kpis.map(x => Number(x.Total_Units) || 0)) : 0;
-    document.getElementById('kMoving').textContent = sum(kpis, 'Moving_Units') + ' snapshot bergerak';
-    document.getElementById('kDwell').textContent = sum(kpis, 'Total_Dwell_Hours').toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam';
-    document.getElementById('kDwellEvents').textContent = sum(kpis, 'Dwell_Events').toLocaleString('id-ID') + ' kejadian parkir';
-    const anom = sum(kpis, 'Missing_Driver') + sum(kpis, 'Zero_Odometer') + sum(kpis, 'Stale_GPS');
-    document.getElementById('kAnomaly').textContent = anom.toLocaleString('id-ID') + ' flags';
-
-    renderCharts(RAW.monthlyKpi, dwell);
-    renderGrid(units);
-  }
-
-  function renderGrid(units) {
-    const rows = units.map(u => [
-      u.Periode,
-      u.Unit_ID,
-      u.Driver_ID,
-      u.Region,
-      u.Status,
-      Number(u.Monthly_Mileage_Km || 0).toLocaleString('id-ID'),
-      gridjs.html(`<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.Has_Anomaly ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">${u.Anomaly_Detail || 'CLEAN'}</span>`)
-    ]);
-
-    if (unitGrid) {
-      unitGrid.updateConfig({ data: rows }).forceRender();
+  function mountGrid(id, columns, data, limit) {
+    if (grids[id]) {
+      grids[id].updateConfig({ columns, data }).forceRender();
     } else {
-      unitGrid = new gridjs.Grid({
-        columns: ['Periode', 'Unit', 'Driver', 'Koridor', 'Status', 'Mileage (km)', 'Audit'],
-        data: rows,
-        search: true,
-        sort: true,
-        pagination: { limit: 10 }
-      }).render(document.getElementById('unitGrid'));
+      grids[id] = new gridjs.Grid({ columns, data, search: true, sort: true, pagination: { limit } }).render(document.getElementById(id));
     }
-  }
-
-  function renderCharts(monthly, dwell) {
-    if (charts.trend) charts.trend.destroy();
-    charts.trend = new Chart(document.getElementById('trendChart'), {
-      type: 'bar',
-      data: {
-        labels: monthly.map(m => m.Periode),
-        datasets: [
-          { label: 'Mileage (km)', data: monthly.map(m => Number(m.Total_Mileage_Km) || 0), backgroundColor: 'rgba(56,189,248,.65)', borderRadius: 6 },
-          { label: 'Dwell Hours', data: monthly.map(m => Number(m.Total_Dwell_Hours) || 0), type: 'line', borderColor: '#fbbf24', tension: .35 }
-        ]
-      },
-      options: { plugins: { legend: { labels: { color: '#cbd5e1' } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
-    });
-
-    const buckets = {};
-    dwell.forEach(d => { buckets[d.Dwell_Bucket] = (buckets[d.Dwell_Bucket] || 0) + (Number(d.Total_Idle_Hours) || 0); });
-    if (charts.dwell) charts.dwell.destroy();
-    charts.dwell = new Chart(document.getElementById('dwellChart'), {
-      type: 'doughnut',
-      data: { labels: Object.keys(buckets), datasets: [{ data: Object.values(buckets), backgroundColor: ['#38bdf8', '#34d399', '#fbbf24', '#f97316', '#fb7185'], borderWidth: 0 }] },
-      options: { plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
-    });
   }
 
   loadData();

@@ -1,12 +1,11 @@
 /**
  * 05_WebApp_Controller.gs
- * Endpoint Web App (doGet + HTML partial include) & API data untuk client.
- * Menangani konversi Date -> String agar google.script.run tidak gagal serialisasi.
+ * Endpoint Web App (doGet + include) & API data lengkap untuk 7-menu BI.
  */
 function doGet() {
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
-    .setTitle('Fleet Ops & Telematics BI — Google Apps Script')
+    .setTitle('Fleet Ops & Telematics BI — 7-Menu Enterprise Apps Script')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -38,6 +37,10 @@ function getDashboardData() {
     });
   };
 
+  const mapRows = readRows(CONFIG.SHEET_MAP);
+  const unitMaskedCount = mapRows.filter(r => r.Entity_Type === 'UNIT').length;
+  const drvMaskedCount = mapRows.filter(r => r.Entity_Type === 'DRV').length;
+
   return {
     spreadsheetUrl: ss.getUrl(),
     folderId: CONFIG.RAW_FOLDER_ID,
@@ -45,6 +48,9 @@ function getDashboardData() {
     units: readRows(CONFIG.SHEET_UNITS),
     dwell: readRows(CONFIG.SHEET_DWELL),
     audits: readRows(CONFIG.SHEET_AUDIT),
+    driveFiles: getDriveFilesStatus_(ss),
+    triggerEnabled: isAutoEtlTriggerEnabled_(),
+    privacyStats: { unitMaskedCount: unitMaskedCount, drvMaskedCount: drvMaskedCount },
     generatedAt: new Date().toISOString()
   };
 }
