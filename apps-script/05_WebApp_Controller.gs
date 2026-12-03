@@ -1,6 +1,7 @@
 /**
  * 05_WebApp_Controller.gs
  * Endpoint Web App (doGet + HTML partial include) & API data untuk client.
+ * Menangani konversi Date -> String agar google.script.run tidak gagal serialisasi.
  */
 function doGet() {
   return HtmlService.createTemplateFromFile('Index')
@@ -13,8 +14,18 @@ function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
+function sanitizeCellValue_(val, header) {
+  if (val instanceof Date) {
+    if (String(header).toLowerCase() === 'periode') {
+      return Utilities.formatDate(val, 'Asia/Jakarta', 'yyyy-MM');
+    }
+    return Utilities.formatDate(val, 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
+  }
+  return val;
+}
+
 function getDashboardData() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   const readRows = (name) => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return [];
@@ -22,7 +33,7 @@ function getDashboardData() {
     const headers = vals[0];
     return vals.slice(1).map(r => {
       const obj = {};
-      headers.forEach((h, i) => { obj[h] = r[i]; });
+      headers.forEach((h, i) => { obj[h] = sanitizeCellValue_(r[i], h); });
       return obj;
     });
   };

@@ -8,6 +8,10 @@
     document.getElementById('statusBar').querySelector('span').textContent = 'Mengambil data terbaru dari Google Sheets...';
     google.script.run
       .withSuccessHandler(res => {
+        if (!res) {
+          document.getElementById('statusBar').querySelector('span').textContent = 'Data kosong / gagal serialisasi dari Apps Script.';
+          return;
+        }
         RAW = res;
         populatePeriods();
         render();

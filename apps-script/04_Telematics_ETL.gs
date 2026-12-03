@@ -4,7 +4,7 @@
  */
 function runMonthlyTelematicsETL(silent) {
   initializeMasterSheets();
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   const logSheet = ss.getSheetByName(CONFIG.SHEET_LOG);
   const processedFiles = new Set(
     logSheet.getLastRow() > 1

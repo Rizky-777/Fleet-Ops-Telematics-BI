@@ -3,6 +3,7 @@
  * Konfigurasi terpusat untuk Pipeline ETL Telematika & BI (12 Bulan).
  */
 const CONFIG = {
+  SPREADSHEET_ID: '1P3OrSlKk2UbElShHSjkvfMV2BXpopkErQ7lKT3wemOA',
   RAW_FOLDER_ID: '1jDwAfpZ78DD1VPLp3AY2QRYFhdC2sp9O',
   SHEET_KPI: 'Master_Monthly_KPI',
   SHEET_UNITS: 'Master_Units',
