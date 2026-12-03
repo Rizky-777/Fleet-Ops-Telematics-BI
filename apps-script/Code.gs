@@ -7,7 +7,7 @@
  */
 
 const CONFIG = {
-  RAW_FOLDER_ID: '1uFsMbvLjr1wOmQwaKogP-kaK0tonIaXd',
+  RAW_FOLDER_ID: '1jDwAfpZ78DD1VPLp3AY2QRYFhdC2sp9O',
   SHEET_KPI: 'Master_Monthly_KPI',
   SHEET_UNITS: 'Master_Units',
   SHEET_DWELL: 'Master_Dwell_Time',
@@ -41,10 +41,11 @@ function getDashboardData() {
     });
   };
 
+  const monthlyKpi = readRows(kpiSh).sort((a, b) => String(a.Periode).localeCompare(String(b.Periode)));
   return {
     spreadsheetUrl: ss.getUrl(),
     folderId: CONFIG.RAW_FOLDER_ID,
-    monthlyKpi: readRows(kpiSh),
+    monthlyKpi: monthlyKpi,
     units: readRows(unitSh),
     dwell: readRows(dwellSh),
     audits: readRows(auditSh),
@@ -102,12 +103,14 @@ function runMonthlyTelematicsETL(silent) {
     const fileName = file.getName();
     if (!fileName.toLowerCase().endsWith('.xlsx') || processedFiles.has(fileName)) continue;
 
-    const periode = fileName.replace(/\.xlsx$/i, '');
+    const periode = normalizePeriode_(fileName);
     const tempSheetId = convertXlsxToSheet_(file);
 
     try {
       const srcSs = SpreadsheetApp.openById(tempSheetId);
       processSingleMonthWorkbook_(ss, srcSs, periode, maps);
+      saveAnonMaps_(ss, maps);
+      maps.newEntries = [];
       logSheet.appendRow([fileName, periode, new Date()]);
       processedCount++;
     } finally {
@@ -123,6 +126,29 @@ function runMonthlyTelematicsETL(silent) {
     } catch (e) {}
   }
   return { processedCount: processedCount };
+}
+
+function normalizePeriode_(fileName) {
+  const base = fileName.replace(/\.xlsx$/i, '').trim();
+  const monthMap = {
+    jan: '01', januari: '01',
+    feb: '02', februari: '02',
+    mar: '03', maret: '03',
+    apr: '04', april: '04',
+    mei: '05', may: '05',
+    jun: '06', juni: '06',
+    jul: '07', juli: '07',
+    agu: '08', agustus: '08', aug: '08',
+    sep: '09', sept: '09', september: '09',
+    okt: '10', oktober: '10', oct: '10',
+    nov: '11', november: '11',
+    des: '12', desember: '12', dec: '12'
+  };
+  const m = base.match(/^(\d{4})[-_ ]([A-Za-z]+)$/);
+  if (m && monthMap[m[2].toLowerCase()]) {
+    return m[1] + '-' + monthMap[m[2].toLowerCase()];
+  }
+  return base;
 }
 
 function convertXlsxToSheet_(file) {
